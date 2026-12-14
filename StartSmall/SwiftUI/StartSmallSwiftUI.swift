@@ -689,6 +689,32 @@ struct StartSmallCreateTaskScreen: View {
     @State private var taskTitle = ""
     @State private var taskNote = ""
     @State private var draftSteps: [DraftStep] = []
+    @State private var aiMessage = ""
+    @State private var isAiLoading = false
+    
+    func aiGenerateSteps(){
+        isAiLoading = true //show the spinner while waiting for ai
+        aiMessage = "" //message to be shown under ai button
+        Task{ @MainActor in //keep screen updates on the main thread
+            do{
+                let title = try await AiServices.breakdown(task: taskTitle, note: taskNote)//ask ai for steps
+                var newDraft: [DraftStep] = [] //will hold the steps
+                for t in title{// go throught ai test steps and turn them into a DrafStep and add to the list
+                    newDraft.append(DraftStep(title: t))
+                }
+                draftSteps = newDraft//replace the steps w ai steps
+                
+            } catch AiError.noKey{ //no key
+                aiMessage = "Please add the api ai key in the keys file"
+                
+            } catch AiError.badStatus(let code) {
+                aiMessage = "AI returned an error \(code)" //bad status not 200
+            } catch { //whatever else might have gone wrong
+                aiMessage = "AI Error: \(error)"
+            }
+            isAiLoading = false//no spinner either worked or not
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -732,6 +758,19 @@ struct StartSmallCreateTaskScreen: View {
                                     .foregroundColor(.red)
                             }
                         }
+                    }
+                    Button { //ai button that runs the aiGenerateSteps to make steps
+                        aiGenerateSteps()
+                    } label: {
+                        if isAiLoading {
+                            ProgressView()//show spinner or button text
+                        } else {
+                            Text("Break down steps with AI").foregroundColor(SmallColors.green)
+                        }
+                    }
+                    .disabled(isAiLoading || taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)//disable the button while loading or before user adds title of the task
+                    if !aiMessage.isEmpty { //show the messaeg if there is one 
+                        Text(aiMessage).font(.caption).foregroundColor(.gray)
                     }
                     Button {
                         draftSteps.append(DraftStep(title: ""))
